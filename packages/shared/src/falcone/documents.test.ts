@@ -18,18 +18,12 @@ const page = {
 describe('Story S1 / FR-WIKI storage: workspace document API', () => {
   it('wires create, get, patch, replace, query, and delete to the scoped Mongo API', async () => {
     const fixture = fetchFixture(
-      jsonResponse({ document: page, status: 'completed' }, 201),
-      jsonResponse({ document: page }),
-      jsonResponse({
-        document: { ...page, title: 'Updated' },
-        status: 'completed',
-      }),
-      jsonResponse({
-        document: { ...page, title: 'Replacement' },
-        status: 'completed',
-      }),
-      jsonResponse({ documents: [page], page: { size: 1 } }),
-      jsonResponse({ counts: { deleted: 1 }, status: 'completed' }),
+      jsonResponse({ item: page, insertedId: page._id }, 201),
+      jsonResponse({ found: true, item: page }),
+      jsonResponse({ matched: 1, modified: 1, upsertedId: null }),
+      jsonResponse({ matched: 1, modified: 1, upsertedId: null }),
+      jsonResponse({ items: [page], page: { returned: 1, size: 1 } }),
+      jsonResponse({ deleted: 1 }),
     );
     const client = createFalconeClient({
       apiBaseUrl: 'https://falcone.example.test/',
@@ -77,8 +71,8 @@ describe('Story S1 / FR-WIKI storage: workspace document API', () => {
 
     expect(created.document).toEqual(page);
     expect(fetched.document).toEqual(page);
-    expect(updated.document?.title).toBe('Updated');
-    expect(replaced.document?.title).toBe('Replacement');
+    expect(updated.counts).toEqual({ matched: 1, modified: 1 });
+    expect(replaced.counts).toEqual({ matched: 1, modified: 1 });
     expect(queried.documents).toEqual([page]);
     expect(deleted.counts?.deleted).toBe(1);
 
@@ -104,6 +98,8 @@ describe('Story S1 / FR-WIKI storage: workspace document API', () => {
     if (!createCall) throw new Error('Expected the document create request');
     expect(headerFrom(createCall, 'authorization')).toBe('Bearer access-token');
     expect(headerFrom(createCall, 'x-correlation-id')).toMatch(/^corr-/);
+    expect(headerFrom(createCall, 'x-api-version')).toBe('2026-03-26');
+    expect(headerFrom(createCall, 'idempotency-key')).toMatch(/^idem-/);
     expect(JSON.parse(String(fixture.calls[0]?.init?.body))).toEqual({
       document: page,
     });
