@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+
+import { AppError, ErrorCategory } from '../errors.js';
 import type { JsonObject } from './types.js';
 import type { FalconeTransport } from './transport.js';
 
@@ -13,6 +16,28 @@ export interface DocumentPage {
   readonly after?: string;
   readonly next?: string;
   readonly size?: number;
+}
+
+interface FalconeDocumentItem<TDocument extends object> {
+  readonly found?: boolean;
+  readonly insertedId?: unknown;
+  readonly item?: TDocument;
+}
+
+interface FalconeDocumentItems<TDocument extends object> {
+  readonly items: readonly TDocument[];
+  readonly page?: {
+    readonly after?: string;
+    readonly returned?: number;
+    readonly size?: number;
+  };
+}
+
+interface FalconeDocumentMutation {
+  readonly deleted?: number;
+  readonly matched?: number;
+  readonly modified?: number;
+  readonly upsertedId?: unknown;
 }
 
 export interface DocumentEnvelope<TDocument extends object> {
@@ -94,24 +119,64 @@ export function createDocumentsClient(
   const jsonHeaders = { 'content-type': 'application/json' };
 
   return {
-    create(database, collection, document) {
-      return transport.json(collectionPath(database, collection), {
-        body: JSON.stringify({ document }),
-        headers: jsonHeaders,
-        method: 'POST',
-      });
+    async create<TDocument extends object>(
+      database: string,
+      collection: string,
+      document: TDocument,
+    ) {
+      const result = await transport.json<FalconeDocumentItem<TDocument>>(
+        collectionPath(database, collection),
+        {
+          body: JSON.stringify({ document }),
+          headers: jsonHeaders,
+          method: 'POST',
+        },
+      );
+      if (!result.item) {
+        throw new AppError({
+          category: ErrorCategory.Internal,
+          code: 'FALCONE_DOCUMENT_RESPONSE_INVALID',
+          correlationId: `corr-${randomUUID()}`,
+          message: 'Falcone document create omitted the inserted item',
+        });
+      }
+      return { document: result.item, insertedId: result.insertedId };
     },
-    delete(database, collection, documentId) {
-      return transport.json(documentPath(database, collection, documentId), {
-        method: 'DELETE',
-      });
+    async delete(database, collection, documentId) {
+      const result = await transport.json<FalconeDocumentMutation>(
+        documentPath(database, collection, documentId),
+        { method: 'DELETE' },
+      );
+      return {
+        counts: { deleted: result.deleted ?? 0 },
+        status: 'completed',
+      };
     },
-    get(database, collection, documentId) {
-      return transport.json(documentPath(database, collection, documentId), {
-        method: 'GET',
-      });
+    async get<TDocument extends object>(
+      database: string,
+      collection: string,
+      documentId: string,
+    ) {
+      const result = await transport.json<FalconeDocumentItem<TDocument>>(
+        documentPath(database, collection, documentId),
+        { method: 'GET' },
+      );
+      if (result.found === false || !result.item) {
+        throw new AppError({
+          category: ErrorCategory.NotFound,
+          code: 'FALCONE_DOCUMENT_NOT_FOUND',
+          correlationId: `corr-${randomUUID()}`,
+          message: `Document ${documentId} was not found`,
+          status: 404,
+        });
+      }
+      return { document: result.item, found: true };
     },
-    query(database, collection, query = {}) {
+    async query<TDocument extends object>(
+      database: string,
+      collection: string,
+      query: DocumentQuery = {},
+    ) {
       // Falcone's current scoped Mongo surface implements query through validated JSON-encoded
       // GET filter/sort parameters; there is no scoped POST /query route in the runtime table.
       const params = new URLSearchParams();
@@ -122,24 +187,60 @@ export function createDocumentsClient(
       if (query.pageAfter !== undefined)
         params.set('page[after]', query.pageAfter);
       const suffix = params.size > 0 ? `?${params.toString()}` : '';
-      return transport.json(
+      const result = await transport.json<FalconeDocumentItems<TDocument>>(
         `${collectionPath(database, collection)}${suffix}`,
         { method: 'GET' },
       );
+      return {
+        counts: {
+          returned: result.page?.returned ?? result.items.length,
+        },
+        documents: result.items,
+        page: {
+          ...(result.page?.after === undefined
+            ? {}
+            : { after: result.page.after }),
+          ...(result.page?.size === undefined
+            ? {}
+            : { size: result.page.size }),
+        },
+      };
     },
-    replace(database, collection, documentId, document) {
-      return transport.json(documentPath(database, collection, documentId), {
-        body: JSON.stringify({ document }),
-        headers: jsonHeaders,
-        method: 'PUT',
-      });
+    async replace(database, collection, documentId, document) {
+      const result = await transport.json<FalconeDocumentMutation>(
+        documentPath(database, collection, documentId),
+        {
+          body: JSON.stringify({ document }),
+          headers: jsonHeaders,
+          method: 'PUT',
+        },
+      );
+      return {
+        counts: {
+          matched: result.matched ?? 0,
+          modified: result.modified ?? 0,
+        },
+        status: 'completed',
+        upsertedId: result.upsertedId,
+      };
     },
-    update(database, collection, documentId, update) {
-      return transport.json(documentPath(database, collection, documentId), {
-        body: JSON.stringify({ update }),
-        headers: jsonHeaders,
-        method: 'PATCH',
-      });
+    async update(database, collection, documentId, update) {
+      const result = await transport.json<FalconeDocumentMutation>(
+        documentPath(database, collection, documentId),
+        {
+          body: JSON.stringify({ update }),
+          headers: jsonHeaders,
+          method: 'PATCH',
+        },
+      );
+      return {
+        counts: {
+          matched: result.matched ?? 0,
+          modified: result.modified ?? 0,
+        },
+        status: 'completed',
+        upsertedId: result.upsertedId,
+      };
     },
   };
 }

@@ -7,13 +7,20 @@
     "node": ">=22"
   },
   "scripts": {
+    "predev": "pnpm --filter @llmwiki/shared build",
     "dev": "tsx watch src/server.ts",
+    "prestart": "pnpm --filter @llmwiki/shared build",
     "start": "tsx src/server.ts",
+    "pretest": "pnpm --filter @llmwiki/shared build",
     "test": "vitest run",
+    "pretypecheck": "pnpm --filter @llmwiki/shared build",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "fastify": "^5.6.2"
+    "@fastify/cookie": "^11.1.2",
+    "@llmwiki/shared": "workspace:^",
+    "fastify": "^5.6.2",
+    "jose": "^6.2.8"
   },
   "devDependencies": {
     "tsx": "^4.21.0"

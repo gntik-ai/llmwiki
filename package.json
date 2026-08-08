@@ -14,11 +14,13 @@
     "lint:python": "ruff check services/analysis-worker && ruff format --check services/analysis-worker",
     "smoke": "pnpm --filter @llmwiki/shared run smoke",
     "test": "pnpm test:node && pnpm test:python",
+    "test:e2e": "playwright test",
     "test:node": "pnpm --recursive --if-present run test",
     "test:python": "python -m pytest services/analysis-worker"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
+    "@playwright/test": "^1.62.1",
     "@types/node": "^22.19.3",
     "eslint": "^9.39.1",
     "globals": "^16.5.0",

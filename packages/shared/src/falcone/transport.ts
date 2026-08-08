@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { AppError, ErrorCategory } from '../errors.js';
 import {
   appErrorFromResponse,
@@ -21,6 +23,9 @@ export type AuthenticatedFetch = (
   init?: RequestInit,
   options?: RequestOptions,
 ) => Promise<Response>;
+
+/** Current Falcone public API header version from its published v1 route catalog. */
+export const FALCONE_API_VERSION = '2026-03-26';
 
 export class FalconeTransport {
   readonly #apiBaseUrl: URL;
@@ -103,6 +108,17 @@ export class FalconeTransport {
     headers.set('accept', headers.get('accept') ?? 'application/json');
     headers.set('authorization', `Bearer ${token}`);
     headers.set('x-correlation-id', correlationId);
+    headers.set(
+      'x-api-version',
+      headers.get('x-api-version') ?? FALCONE_API_VERSION,
+    );
+    const method = (init.method ?? 'GET').toUpperCase();
+    if (['DELETE', 'PATCH', 'POST', 'PUT'].includes(method)) {
+      headers.set(
+        'idempotency-key',
+        headers.get('idempotency-key') ?? `idem-${randomUUID()}`,
+      );
+    }
 
     let response: Response;
     try {

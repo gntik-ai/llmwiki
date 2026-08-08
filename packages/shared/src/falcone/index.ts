@@ -7,6 +7,7 @@ export * from './llm.js';
 export * from './storage.js';
 export {
   createAuthenticatedFetch,
+  FALCONE_API_VERSION,
   type AuthenticatedFetch,
 } from './transport.js';
 export type {
