@@ -19,6 +19,19 @@ export interface FlowStartOptions {
   readonly version?: number;
 }
 
+export interface FlowCancellationOptions {
+  readonly signal?: AbortSignal;
+}
+
+export interface FlowStatusOptions {
+  readonly signal?: AbortSignal;
+}
+
+export interface FlowCancellation {
+  readonly executionId: string;
+  readonly status: FlowExecutionStatus;
+}
+
 export interface FlowExecution {
   readonly closedAt?: string | null;
   readonly events?: readonly Readonly<Record<string, unknown>>[];
@@ -72,7 +85,16 @@ export interface FlowSubscriptionOptions {
 }
 
 export interface FalconeFlowsClient {
-  getStatus(flowId: string, executionId: string): Promise<FlowExecution>;
+  cancel(
+    flowId: string,
+    executionId: string,
+    options?: FlowCancellationOptions,
+  ): Promise<FlowCancellation>;
+  getStatus(
+    flowId: string,
+    executionId: string,
+    options?: FlowStatusOptions,
+  ): Promise<FlowExecution>;
   start(flowId: string, options?: FlowStartOptions): Promise<FlowExecution>;
   subscribe(
     executionId: string,
@@ -103,10 +125,22 @@ export function createFlowsClient(
   const flowsPath = `/v1/flows/workspaces/${encodeURIComponent(workspaceId)}/flows`;
 
   return {
-    getStatus(flowId, executionId) {
+    cancel(flowId, executionId, options = {}) {
+      return transport.json(
+        `${flowsPath}/${encodeURIComponent(flowId)}/executions/${encodeURIComponent(executionId)}/cancellations`,
+        {
+          method: 'POST',
+          ...(options.signal === undefined ? {} : { signal: options.signal }),
+        },
+      );
+    },
+    getStatus(flowId, executionId, options = {}) {
       return transport.json(
         `${flowsPath}/${encodeURIComponent(flowId)}/executions/${encodeURIComponent(executionId)}`,
-        { method: 'GET' },
+        {
+          method: 'GET',
+          ...(options.signal === undefined ? {} : { signal: options.signal }),
+        },
       );
     },
     start(flowId, options = {}) {

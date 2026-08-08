@@ -9,6 +9,9 @@
   "packageManager": "pnpm@9.12.3",
   "scripts": {
     "dev": "docker compose -f infra/docker-compose.yml config --quiet && pnpm --parallel --filter @llmwiki/frontend --filter @llmwiki/wiki-api run dev",
+    "gate:m2": "pnpm run gate:m2:unit && pnpm run gate:m2:acceptance",
+    "gate:m2:acceptance": "playwright test tests/e2e/run-cancellation.spec.ts",
+    "gate:m2:unit": "pnpm --filter @llmwiki/shared test && pnpm --filter @llmwiki/analysis-orchestrator test && pnpm --filter @llmwiki/wiki-api test && pnpm --filter @llmwiki/frontend test",
     "lint": "pnpm lint:node && pnpm lint:python",
     "lint:node": "eslint . && prettier --check . && pnpm --recursive --if-present run typecheck",
     "lint:python": "ruff check services/analysis-worker && ruff format --check services/analysis-worker",

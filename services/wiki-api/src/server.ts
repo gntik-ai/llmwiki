@@ -5,11 +5,19 @@ import {
   InMemorySessionStore,
   type AuthSession,
 } from './auth/session-store.js';
+import { createFalconeRunOperationsFactory } from './runs/operations.js';
 
 const port = Number.parseInt(process.env.PORT ?? '3001', 10);
 const authConfig = portalAuthConfigFromEnv();
 const app = buildApp({
   auth: createPortalAuthController(authConfig),
+  runs: createFalconeRunOperationsFactory({
+    apiBaseUrl: authConfig.apiBaseUrl,
+    artifactBucket: process.env.WIKI_ARTIFACT_BUCKET ?? 'wiki-artifacts',
+    collection: process.env.WIKI_RUN_COLLECTION ?? 'runs',
+    database: process.env.WIKI_RUN_DATABASE ?? 'llmwiki',
+    issuer: authConfig.issuer,
+  }),
   sessions: new InMemorySessionStore<AuthSession>(),
 });
 

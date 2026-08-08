@@ -49,7 +49,7 @@ function statusFor(error: AppError): number {
   }
 }
 
-function sessionFor(
+export function sessionForRequest(
   request: FastifyRequest,
   sessions: SessionStore<AuthSession>,
 ): AuthSession | undefined {
@@ -74,7 +74,7 @@ export function registerAuthRoutes(
   app.addHook('preHandler', async (request, reply) => {
     const unsafe = ['DELETE', 'PATCH', 'POST', 'PUT'].includes(request.method);
     if (!unsafe || !request.url.startsWith('/api/')) return;
-    const session = sessionFor(request, sessions);
+    const session = sessionForRequest(request, sessions);
     if (!session) {
       const requestCorrelationId = correlationId();
       await reply.code(401).send({
@@ -177,7 +177,7 @@ export function registerAuthRoutes(
   });
 
   app.get('/api/auth/session', async (request, reply) => {
-    const session = sessionFor(request, sessions);
+    const session = sessionForRequest(request, sessions);
     if (!session) {
       clearSessionCookie(reply);
       return reply.code(401).send({ authenticated: false });

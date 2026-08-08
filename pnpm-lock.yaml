@@ -78,7 +78,11 @@ importers:
 
   packages/shared: {}
 
-  services/analysis-orchestrator: {}
+  services/analysis-orchestrator:
+    dependencies:
+      '@llmwiki/shared':
+        specifier: workspace:^
+        version: link:../../packages/shared
 
   services/repo-connector: {}
 
@@ -89,6 +93,9 @@ importers:
       '@fastify/cookie':
         specifier: ^11.1.2
         version: 11.1.2
+      '@llmwiki/analysis-orchestrator':
+        specifier: workspace:^
+        version: link:../analysis-orchestrator
       '@llmwiki/shared':
         specifier: workspace:^
         version: link:../../packages/shared
