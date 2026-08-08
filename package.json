@@ -1,0 +1,29 @@
+{
+  "name": "llmwiki",
+  "version": "0.0.0",
+  "private": true,
+  "description": "LLM Code Wiki portal monorepo",
+  "engines": {
+    "node": ">=22"
+  },
+  "packageManager": "pnpm@9.12.3",
+  "scripts": {
+    "dev": "docker compose -f infra/docker-compose.yml config --quiet && pnpm --parallel --filter @llmwiki/frontend --filter @llmwiki/wiki-api run dev",
+    "lint": "pnpm lint:node && pnpm lint:python",
+    "lint:node": "eslint . && prettier --check . && pnpm --recursive --if-present run typecheck",
+    "lint:python": "ruff check services/analysis-worker && ruff format --check services/analysis-worker",
+    "test": "pnpm test:node && pnpm test:python",
+    "test:node": "pnpm --recursive --if-present run test",
+    "test:python": "python -m pytest services/analysis-worker"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.1",
+    "@types/node": "^22.19.3",
+    "eslint": "^9.39.1",
+    "globals": "^16.5.0",
+    "prettier": "^3.7.4",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.50.0",
+    "vitest": "^3.2.4"
+  }
+}
