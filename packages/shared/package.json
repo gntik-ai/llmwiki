@@ -3,9 +3,18 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "exports": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "types": "./dist/index.d.ts",
   "scripts": {
-    "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "build": "pnpm run generate:contracts && tsc -p tsconfig.build.json",
+    "generate:contracts": "node scripts/generate-contracts-version.mjs",
+    "smoke": "pnpm run build && node scripts/smoke.mjs",
+    "test": "pnpm run generate:contracts && vitest run",
+    "typecheck": "pnpm run generate:contracts && tsc --noEmit"
   }
 }

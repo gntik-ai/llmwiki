@@ -1,6 +1,6 @@
 # LLM Code Wiki portal
 
-Story S0 scaffolds the portal as a pnpm workspace while preserving the service boundaries from `docs/portal-getting-started.md` §3. It contains infrastructure only; the shared package includes the typed ERR-001 taxonomy stub.
+The portal is a pnpm workspace preserving the service boundaries from `docs/portal-getting-started.md` §3. Story S0 provides the infrastructure scaffold; Story S1 adds the typed, real-API-only Falcone boundary in `packages/shared` for the M1 surfaces and ERR-001 normalization.
 
 ## Prerequisites
 
@@ -21,6 +21,7 @@ python -m pip install -e './services/analysis-worker[dev]'
 pnpm dev                                      # validate local compose + run frontend + wiki-api
 pnpm lint                                     # ESLint, Prettier, strict TS checks, and Ruff
 pnpm test                                     # all Vitest suites and worker pytest
+pnpm run smoke                                # opt-in real Falcone smoke; requires live credentials/config
 python -m pytest services/analysis-worker     # worker tests only
 ```
 
@@ -36,9 +37,11 @@ services/analysis-orchestrator/ TypeScript package skeleton
 services/analysis-worker/       Python package skeleton
 services/wiki-renderer/         TypeScript package skeleton
 services/search-chat/           TypeScript package skeleton
-packages/shared/                ERR-001 ErrorCategory and AppError
+packages/shared/                ERR-001 types + the single typed Falcone client
 infra/                          local Compose definition
 ```
+
+The smoke command is intentionally not part of CI. See [`packages/shared/README.md`](packages/shared/README.md) for its required environment variables, the live endpoints used, contracts-lock behavior, and the platform-wait list.
 
 ## Astryx development tools
 
