@@ -1,0 +1,5 @@
+name: llmwiki-local
+
+# Story S0 has no local-only dependencies. Falcone remains the real shared-cluster
+# platform; add services here only when a later story introduces a local dependency.
+services: {}

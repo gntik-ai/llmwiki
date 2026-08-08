@@ -3,3 +3,7 @@ dist/
 .env
 .env.*
 coverage/
+*.py[cod]
+*.tsbuildinfo
+*.egg-info/
+__pycache__/
