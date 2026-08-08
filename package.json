@@ -12,6 +12,7 @@
     "lint": "pnpm lint:node && pnpm lint:python",
     "lint:node": "eslint . && prettier --check . && pnpm --recursive --if-present run typecheck",
     "lint:python": "ruff check services/analysis-worker && ruff format --check services/analysis-worker",
+    "smoke": "pnpm --filter @llmwiki/shared run smoke",
     "test": "pnpm test:node && pnpm test:python",
     "test:node": "pnpm --recursive --if-present run test",
     "test:python": "python -m pytest services/analysis-worker"
