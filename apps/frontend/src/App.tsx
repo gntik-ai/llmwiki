@@ -11,6 +11,8 @@ import { Theme } from '@astryxdesign/core/theme';
 import { neutralTheme } from '@astryxdesign/theme-neutral/built';
 import { useEffect, useState } from 'react';
 
+import { RunRoutes } from './RunPages';
+
 interface SocialProvider {
   readonly alias: string;
   readonly displayName: string;
@@ -21,7 +23,7 @@ interface ProviderResponse {
   readonly providers: readonly SocialProvider[];
 }
 
-interface AuthenticatedSession {
+export interface AuthenticatedSession {
   readonly authenticated: true;
   readonly csrfToken: string;
   readonly user: {
@@ -163,10 +165,12 @@ function LegalPage() {
 function AuthenticatedShell(options: {
   readonly mode: 'dark' | 'light';
   readonly navigate: (url: string) => void;
+  readonly navigateWithinApp: (path: string) => void;
   readonly onToggleMode: () => void;
+  readonly path: string;
   readonly session: AuthenticatedSession;
 }) {
-  const { mode, onToggleMode, session } = options;
+  const { mode, onToggleMode, path, session } = options;
 
   const signOut = async () => {
     const response = await fetch('/api/auth/logout', {
@@ -180,7 +184,13 @@ function AuthenticatedShell(options: {
 
   return (
     <AppShell
-      children={null}
+      children={
+        <RunRoutes
+          navigate={options.navigateWithinApp}
+          path={path}
+          session={session}
+        />
+      }
       height="fill"
       mobileNav={false}
       topNav={
@@ -262,6 +272,10 @@ export function App(
 
   let content;
   const navigate = options.navigate ?? browserNavigate;
+  const navigateWithinApp = (target: string) => {
+    window.history.pushState({}, '', target);
+    setPath(target);
+  };
   if (path === '/sign-in') content = <SignInPage navigate={navigate} />;
   else if (path === '/legal' || path.startsWith('/legal/'))
     content = <LegalPage />;
@@ -270,7 +284,9 @@ export function App(
       <AuthenticatedShell
         mode={mode}
         navigate={navigate}
+        navigateWithinApp={navigateWithinApp}
         onToggleMode={() => setMode(mode === 'dark' ? 'light' : 'dark')}
+        path={path}
         session={sessionState.session}
       />
     );

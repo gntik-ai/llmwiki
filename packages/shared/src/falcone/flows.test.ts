@@ -105,3 +105,35 @@ describe('Story S1 / FR-RUN-02/03: flow execution and monitoring', () => {
     expect(headerFrom(streamCall, 'last-event-id')).toBe('0');
   });
 });
+
+describe('Story S13 / FR-RUN-04 / RUN-018/020: flow cancellation', () => {
+  it('requests cancellation through the real workspace-scoped Flow route with a bounded signal', async () => {
+    const fixture = fetchFixture(
+      jsonResponse({
+        executionId: 'ten_a:wrk_a:generate:run-1',
+        status: 'Canceled',
+      }),
+    );
+    const client = createFalconeClient({
+      apiBaseUrl: 'https://falcone.example.test',
+      fetch: fixture.fetch,
+      getAccessToken: () => 'access-token',
+      issuer: 'https://identity.example.test/realms/ten_a',
+      workspaceId: 'wrk_a',
+    });
+    const controller = new AbortController();
+
+    const cancellation = await client.flows.cancel(
+      'generate',
+      'ten_a:wrk_a:generate:run-1',
+      { signal: controller.signal },
+    );
+
+    expect(cancellation.status).toBe('Canceled');
+    expect(fixture.calls[0]?.url).toBe(
+      'https://falcone.example.test/v1/flows/workspaces/wrk_a/flows/generate/executions/ten_a%3Awrk_a%3Agenerate%3Arun-1/cancellations',
+    );
+    expect(fixture.calls[0]?.init?.method).toBe('POST');
+    expect(fixture.calls[0]?.init?.signal).toBe(controller.signal);
+  });
+});
