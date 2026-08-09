@@ -1,0 +1,127 @@
+# Ephemeral shared-cluster deployment for Story S13 AC-005/006. Identity
+# values are projected from the reviewed cluster fixture at deployment time;
+# this manifest deliberately contains no credentials.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llmwiki-portal
+  namespace: llmwiki-e2e
+  labels:
+    app.kubernetes.io/name: llmwiki-portal
+    app.kubernetes.io/part-of: llmwiki
+    story: S13
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: llmwiki-portal
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: llmwiki-portal
+        app.kubernetes.io/part-of: llmwiki
+        story: S13
+    spec:
+      imagePullSecrets:
+        - name: ghcr-creds
+      containers:
+        - name: api
+          image: ghcr.io/gntik-ai/llmwiki-portal-api:s13-3b5e76e
+          imagePullPolicy: Always
+          env:
+            - name: FALCONE_API_BASE_URL
+              value: https://api.baas.musematic.ai
+            - name: FALCONE_ISSUER
+              valueFrom:
+                secretKeyRef:
+                  name: llmwiki-e2e-config
+                  key: issuer
+            - name: PORT
+              value: '3001'
+            - name: PORTAL_OIDC_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: llmwiki-e2e-config
+                  key: client-id
+            - name: PORTAL_PUBLIC_ORIGIN
+              # Playwright reaches this remote service through kubectl
+              # port-forward, matching the reviewed S2 public-client redirect.
+              value: http://localhost:5173
+            - name: WIKI_ARTIFACT_BUCKET
+              value: wiki-artifacts
+            - name: WIKI_RUN_COLLECTION
+              value: runs
+            - name: WIKI_RUN_DATABASE
+              value: llmwiki
+          ports:
+            - name: api
+              containerPort: 3001
+          readinessProbe:
+            tcpSocket:
+              port: api
+            periodSeconds: 3
+          livenessProbe:
+            tcpSocket:
+              port: api
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: '1'
+              memory: 768Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ['ALL']
+            runAsNonRoot: true
+            runAsUser: 1000
+        - name: frontend
+          image: ghcr.io/gntik-ai/llmwiki-portal-frontend:s13-3b5e76e
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ['ALL']
+            runAsNonRoot: true
+            runAsUser: 101
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: llmwiki-portal
+  namespace: llmwiki-e2e
+  labels:
+    app.kubernetes.io/name: llmwiki-portal
+    app.kubernetes.io/part-of: llmwiki
+    story: S13
+spec:
+  selector:
+    app.kubernetes.io/name: llmwiki-portal
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
