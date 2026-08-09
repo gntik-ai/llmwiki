@@ -15,7 +15,13 @@ export interface RunDraftView extends Omit<RunDraft, 'artifactKeys'> {
   readonly artifactCount: number;
 }
 
-export interface RunView extends Omit<RunRecord, 'draft'> {
+export interface RunCheckpointView {
+  readonly completedAt: string;
+  readonly stage: string;
+}
+
+export interface RunView extends Omit<RunRecord, 'checkpoints' | 'draft'> {
+  readonly checkpoints?: readonly RunCheckpointView[];
   readonly draft?: RunDraftView;
 }
 
@@ -24,6 +30,7 @@ export interface RunOperations {
   discardDraft(context: RunActionContext): Promise<RunRecord>;
   getRun(workspaceId: string, runId: string): Promise<RunRecord>;
   listRuns(workspaceId: string): Promise<readonly RunRecord[]>;
+  retryRun(context: RunActionContext): Promise<RunRecord>;
 }
 
 export interface RunOperationsFactory {
@@ -46,9 +53,17 @@ function requireSession(
 }
 
 function runView(run: RunRecord): RunView {
-  const { draft, ...safeRun } = run;
+  const { checkpoints, draft, ...safeRun } = run;
   return {
     ...safeRun,
+    ...(checkpoints === undefined
+      ? {}
+      : {
+          checkpoints: checkpoints.map(({ completedAt, stage }) => ({
+            completedAt,
+            stage,
+          })),
+        }),
     ...(draft
       ? {
           draft: {
@@ -106,6 +121,19 @@ export function registerRunRoutes(
       return reply
         .code(run.state === 'CANCELLING' ? 202 : 200)
         .send({ run: runView(run) });
+    },
+  );
+
+  app.post<{ Params: { runId: string } }>(
+    '/api/runs/:runId/retries',
+    async (request, reply) => {
+      const session = requireSession(request, sessions);
+      const run = await operations.forSession(session).retryRun({
+        actorId: session.identity.subject,
+        runId: request.params.runId,
+        workspaceId: session.identity.workspaceId,
+      });
+      return reply.code(202).send({ run: runView(run) });
     },
   );
 

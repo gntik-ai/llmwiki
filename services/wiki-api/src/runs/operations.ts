@@ -1,7 +1,10 @@
 import {
+  FalconeProjectConfigurationProvider,
   FalconeRunArtifactStore,
+  FalconeRunCheckpointStore,
   FalconeRunRepository,
   RunCancellationCoordinator,
+  RunRetryCoordinator,
   type RunActionContext,
   type RunRecord,
 } from '@llmwiki/analysis-orchestrator';
@@ -17,6 +20,8 @@ export interface FalconeRunOperationsConfig {
   readonly database?: string;
   readonly gracefulWindowMs?: number;
   readonly issuer: string;
+  readonly projectCollection?: string;
+  readonly projectDatabase?: string;
 }
 
 export function createFalconeRunOperationsFactory(
@@ -48,6 +53,23 @@ export function createFalconeRunOperationsFactory(
           : { gracefulWindowMs: config.gracefulWindowMs }),
         repository,
       });
+      const retryCoordinator = new RunRetryCoordinator({
+        checkpoints: new FalconeRunCheckpointStore(
+          client.storage,
+          config.artifactBucket,
+        ),
+        flows: client.flows,
+        projectConfigurations: new FalconeProjectConfigurationProvider({
+          documents: client.documents,
+          ...(config.projectCollection === undefined
+            ? {}
+            : { collection: config.projectCollection }),
+          ...(config.projectDatabase === undefined
+            ? {}
+            : { database: config.projectDatabase }),
+        }),
+        repository,
+      });
 
       return {
         cancelRun(context: RunActionContext): Promise<RunRecord> {
@@ -58,22 +80,44 @@ export function createFalconeRunOperationsFactory(
         },
         async getRun(workspaceId: string, runId: string): Promise<RunRecord> {
           const run = await repository.get(workspaceId, runId);
-          if (run.state !== 'CANCELLING') return run;
-          return coordinator
-            .reconcileCancellation(workspaceId, runId)
-            .catch(() => run);
+          if (run.state === 'CANCELLING') {
+            return coordinator
+              .reconcileCancellation(workspaceId, runId)
+              .catch(() => run);
+          }
+          if (
+            run.retry &&
+            (run.state === 'STARTING' || run.state === 'RUNNING')
+          ) {
+            return retryCoordinator
+              .reconcileRetry(workspaceId, runId)
+              .catch(() => run);
+          }
+          return run;
         },
         async listRuns(workspaceId: string): Promise<readonly RunRecord[]> {
           const runs = await repository.list(workspaceId);
           return Promise.all(
-            runs.map((run) =>
-              run.state === 'CANCELLING'
-                ? coordinator
-                    .reconcileCancellation(workspaceId, run.id)
-                    .catch(() => run)
-                : run,
-            ),
+            runs.map((run) => {
+              if (run.state === 'CANCELLING') {
+                return coordinator
+                  .reconcileCancellation(workspaceId, run.id)
+                  .catch(() => run);
+              }
+              if (
+                run.retry &&
+                (run.state === 'STARTING' || run.state === 'RUNNING')
+              ) {
+                return retryCoordinator
+                  .reconcileRetry(workspaceId, run.id)
+                  .catch(() => run);
+              }
+              return run;
+            }),
           );
+        },
+        retryRun(context: RunActionContext): Promise<RunRecord> {
+          return retryCoordinator.retry(context);
         },
       };
     },

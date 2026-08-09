@@ -228,7 +228,7 @@ export function createDocumentsClient(
       const result = await transport.json<FalconeDocumentMutation>(
         documentPath(database, collection, documentId),
         {
-          body: JSON.stringify({ update }),
+          body: JSON.stringify({ update: { $set: update } }),
           headers: jsonHeaders,
           method: 'PATCH',
         },

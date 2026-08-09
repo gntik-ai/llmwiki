@@ -9,6 +9,13 @@ import {
   type FlowExecutionStatus,
 } from '@llmwiki/shared';
 
+import type {
+  RunCheckpoint,
+  RunFailure,
+  RunRetryMetadata,
+  RunStage,
+} from './retry.js';
+
 export type RunState =
   | 'CREATED'
   | 'VALIDATING'
@@ -27,7 +34,9 @@ export type RunAuditEvent =
   | 'STATE_TRANSITIONED'
   | 'CANCELLATION_REQUESTED'
   | 'CANCELLATION_COMPLETED'
-  | 'INCOMPLETE_DRAFT_DISCARDED';
+  | 'INCOMPLETE_DRAFT_DISCARDED'
+  | 'RETRY_STARTED'
+  | 'FAILURE_RECORDED';
 
 export interface RunAuditEntry {
   readonly actorId: string;
@@ -63,8 +72,12 @@ export interface RunRecord {
   readonly audit: readonly RunAuditEntry[];
   readonly cancelledAt?: string;
   readonly cancellationRequestedAt?: string;
+  readonly checkpoints?: readonly RunCheckpoint[];
+  readonly configSnapshotHash?: string;
   readonly createdAt: string;
   readonly draft?: RunDraft;
+  readonly failedStage?: RunStage;
+  readonly failure?: RunFailure;
   readonly flowExecutionId?: string;
   readonly flowId?: string;
   readonly id: string;
@@ -73,7 +86,9 @@ export interface RunRecord {
   readonly providerUsage?: RunProviderUsage;
   readonly publishedWikiVersionId?: string;
   readonly removedFromQueueAt?: string;
+  readonly retry?: RunRetryMetadata;
   readonly revision: number;
+  readonly sourceContentHash?: string;
   readonly stage?: string;
   readonly state: RunState;
   readonly updatedAt: string;
@@ -81,6 +96,7 @@ export interface RunRecord {
 }
 
 export interface RunRepository {
+  create(run: RunRecord): Promise<RunRecord>;
   get(workspaceId: string, runId: string): Promise<RunRecord>;
   list(workspaceId: string): Promise<readonly RunRecord[]>;
   save(run: RunRecord, expectedRevision: number): Promise<RunRecord>;
@@ -228,6 +244,20 @@ export class InMemoryRunRepository implements RunRepository {
     return `${workspaceId}:${runId}`;
   }
 
+  async create(run: RunRecord): Promise<RunRecord> {
+    const key = this.#key(run.workspaceId, run.id);
+    if (this.#runs.has(key)) {
+      throw runError(
+        ErrorCategory.Conflict,
+        'RUN_ALREADY_EXISTS',
+        'A run with this identifier already exists',
+        409,
+      );
+    }
+    this.#runs.set(key, clone(run));
+    return clone(run);
+  }
+
   async get(workspaceId: string, runId: string): Promise<RunRecord> {
     const run = this.#runs.get(this.#key(workspaceId, runId));
     if (!run)
@@ -285,13 +315,29 @@ export class FalconeRunRepository implements RunRepository {
     this.#documents = options.documents;
   }
 
-  async get(workspaceId: string, runId: string): Promise<RunRecord> {
-    const result = await this.#documents.get<RunRecord>(
+  async create(run: RunRecord): Promise<RunRecord> {
+    const result = await this.#documents.create(
       this.#database,
       this.#collection,
-      runId,
+      run,
     );
-    if (result.document.workspaceId !== workspaceId) {
+    return result.document;
+  }
+
+  async #find(
+    workspaceId: string,
+    runId: string,
+  ): Promise<RunRecord & { readonly _id?: string }> {
+    const result = await this.#documents.query<
+      RunRecord & { readonly _id?: string }
+    >(this.#database, this.#collection, {
+      filter: { id: runId, workspaceId },
+      pageSize: 2,
+    });
+    const matches = result.documents.filter(
+      (run) => run.id === runId && run.workspaceId === workspaceId,
+    );
+    if (matches.length === 0) {
       throw runError(
         ErrorCategory.NotFound,
         'RUN_NOT_FOUND',
@@ -299,7 +345,19 @@ export class FalconeRunRepository implements RunRepository {
         404,
       );
     }
-    return result.document;
+    if (matches.length > 1) {
+      throw runError(
+        ErrorCategory.Internal,
+        'RUN_DOCUMENT_ID_AMBIGUOUS',
+        'Multiple persisted runs have the same workspace and run identifier',
+        500,
+      );
+    }
+    return matches[0] as RunRecord & { readonly _id?: string };
+  }
+
+  async get(workspaceId: string, runId: string): Promise<RunRecord> {
+    return this.#find(workspaceId, runId);
   }
 
   async list(workspaceId: string): Promise<readonly RunRecord[]> {
@@ -316,7 +374,7 @@ export class FalconeRunRepository implements RunRepository {
   }
 
   async save(run: RunRecord, expectedRevision: number): Promise<RunRecord> {
-    const current = await this.get(run.workspaceId, run.id);
+    const current = await this.#find(run.workspaceId, run.id);
     if (current.revision !== expectedRevision) {
       throw runError(
         ErrorCategory.Conflict,
@@ -325,10 +383,18 @@ export class FalconeRunRepository implements RunRepository {
         409,
       );
     }
+    if (!current._id) {
+      throw runError(
+        ErrorCategory.Internal,
+        'RUN_DOCUMENT_ID_MISSING',
+        'The persisted run is missing its Falcone document identifier',
+        500,
+      );
+    }
     await this.#documents.replace(
       this.#database,
       this.#collection,
-      run.id,
+      current._id,
       run,
     );
     return run;

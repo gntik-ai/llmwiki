@@ -104,7 +104,7 @@ describe('Story S1 / FR-WIKI storage: workspace document API', () => {
       document: page,
     });
     expect(JSON.parse(String(fixture.calls[2]?.init?.body))).toEqual({
-      update: { title: 'Updated' },
+      update: { $set: { title: 'Updated' } },
     });
   });
 });
