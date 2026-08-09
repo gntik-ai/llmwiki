@@ -34,7 +34,9 @@ test.describe('Story S13 live M2 cancellation acceptance', () => {
     await expect(
       page.getByText('Cancellation requested').first(),
     ).toBeVisible();
-    await expect(page.getByText('Cancellation completed')).toBeVisible();
+    await expect(
+      page.getByText('Cancellation completed', { exact: true }),
+    ).toBeVisible();
     await expect(
       page.getByText(process.env.E2E_M2_PUBLISHED_VERSION_ID ?? ''),
     ).toBeVisible();
