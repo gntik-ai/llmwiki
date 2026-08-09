@@ -22,6 +22,7 @@ pnpm dev                                      # validate local compose + run fro
 pnpm lint                                     # ESLint, Prettier, strict TS checks, and Ruff
 pnpm test                                     # all Vitest suites and worker pytest
 pnpm run smoke                                # opt-in real Falcone smoke; requires live credentials/config
+pnpm run gate:s14                             # S14 unit + env-gated integration/Playwright acceptance
 python -m pytest services/analysis-worker     # worker tests only
 ```
 
@@ -54,6 +55,26 @@ pnpm test:e2e
 ```
 
 The Playwright journey verifies real password login, a generic wrong-password error, end-to-end logout, and the exact configured social-button set. Do not put test credentials in `.env.example`, source control, Playwright traces, or CI logs.
+
+## S14 retry acceptance
+
+Story S14 (`FR-RUN-06/10`, `RUN-022/023/024`, `ERR-001`, `PRJ-032/033`) keeps terminal failed runs immutable and creates a new attempt. A retry reads the project’s current `configSnapshotHash`; unchanged configuration may reuse only contiguous completed `acquire`/`analyze` checkpoints whose cache key, SHA-256 object key, and downloaded bytes all verify. A changed configuration starts again at `acquire`. Only normalized provider-outage and rate-limit failures receive bounded exponential backoff with jitter; all action-required failures name the project blocker and preserve a correlation ID and next step without exposing raw upstream details.
+
+The live integration fixture is deliberately external to normal CI and uses only real Falcone Documents, Storage, Flows, and SSE. Provision a run by terminating its generate-stage worker after its acquire/analyze checkpoints have completed, then provide:
+
+```bash
+S14_INTEGRATION=1 \
+FALCONE_API_BASE_URL=https://falcone.example.test \
+FALCONE_ISSUER=https://identity.example.test/realms/tenant-id \
+FALCONE_ACCESS_TOKEN='from-a-secret-manager' \
+FALCONE_WORKSPACE_ID=workspace-id \
+S14_ARTIFACT_BUCKET_ID=ws-scoped-physical-bucket-id \
+S14_KILLED_GENERATE_RUN_ID=failed-run-id \
+S14_CONFIG_SNAPSHOT_HASH=sha256:... \
+pnpm run gate:s14:integration
+```
+
+`S14_ARTIFACT_BUCKET_ID` is the physical workspace-scoped resource ID returned by Falcone's bucket-provisioning endpoint, not the requested display name. The test asserts that `generate` starts while `acquire` and `analyze` do not. Do not place the access token in `.env.example`, source control, or test output. The Playwright half of the gate uses an authenticated storage state plus `E2E_BASE_URL`, `E2E_M2_STORAGE_STATE`, `E2E_S14_FAILED_RUN_ID`, `E2E_S14_FAILURE_CATEGORY`, and `E2E_S14_CORRELATION_ID`; without those live values, both acceptance layers report a skip rather than simulating the platform.
 
 ## Workspace layout
 

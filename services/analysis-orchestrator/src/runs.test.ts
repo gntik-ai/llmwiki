@@ -1,7 +1,8 @@
-import { AppError } from '@llmwiki/shared';
+import { AppError, type FalconeDocumentsClient } from '@llmwiki/shared';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  FalconeRunRepository,
   InMemoryRunRepository,
   RunCancellationCoordinator,
   canScheduleRunStage,
@@ -252,5 +253,45 @@ describe('Story S13 FR-RUN-04/05; RUN-017/018/019/020/021: run cancellation', ()
     });
     expect(discarded.audit.at(-1)?.event).toBe('INCOMPLETE_DRAFT_DISCARDED');
     expect(discarded.publishedWikiVersionId).toBe('wiki-v7');
+  });
+});
+
+describe('Story S14 FR-RUN-06/10; RUN-022/023: persisted retry lookup', () => {
+  it('resolves the domain run ID before reading and replacing a Falcone document', async () => {
+    const stored = {
+      ...run('FAILED'),
+      _id: 'falcone-document-1',
+    };
+    const documents = {
+      create: vi.fn(),
+      delete: vi.fn(),
+      get: vi.fn(),
+      query: vi.fn().mockResolvedValue({
+        documents: [stored],
+        page: {},
+      }),
+      replace: vi.fn().mockResolvedValue({ status: 'completed' }),
+      update: vi.fn(),
+    } satisfies FalconeDocumentsClient;
+    const repository = new FalconeRunRepository({ documents });
+
+    const fetched = await repository.get('workspace-1', 'run-1');
+    const saved = await repository.save(
+      { ...fetched, revision: 2 },
+      fetched.revision,
+    );
+
+    expect(documents.get).not.toHaveBeenCalled();
+    expect(documents.query).toHaveBeenCalledWith('llmwiki', 'runs', {
+      filter: { id: 'run-1', workspaceId: 'workspace-1' },
+      pageSize: 2,
+    });
+    expect(documents.replace).toHaveBeenCalledWith(
+      'llmwiki',
+      'runs',
+      'falcone-document-1',
+      expect.objectContaining({ id: 'run-1', revision: 2 }),
+    );
+    expect(saved).toMatchObject({ id: 'run-1', revision: 2 });
   });
 });

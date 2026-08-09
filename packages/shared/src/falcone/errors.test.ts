@@ -21,13 +21,18 @@ const cases = [
   },
   { category: ErrorCategory.Policy, code: 'MODEL_NOT_ALLOWED', status: 422 },
   {
+    category: ErrorCategory.Workflow,
+    code: 'TEMPORAL_UNAVAILABLE',
+    status: 503,
+  },
+  {
     category: ErrorCategory.Internal,
     code: 'CONTROL_PLANE_ERROR',
     status: 500,
   },
 ] as const;
 
-describe('Story S1 / ERR-001: Falcone error normalization', () => {
+describe('Stories S1/S14 FR-RUN-06/10; RUN-023; ERR-001: Falcone error normalization', () => {
   it.each(cases)(
     'maps $code to $category and preserves platform details',
     async (fixtureCase) => {
@@ -90,6 +95,39 @@ describe('Story S1 / ERR-001: Falcone error normalization', () => {
       message: 'Falcone request failed: socket closed',
     });
     expect((error as Error).message).not.toContain('never-log-this-token');
+  });
+
+  it('retains bounded provider retry guidance from Retry-After', async () => {
+    const fixture = fetchFixture(
+      jsonResponse(
+        {
+          code: 'RATE_LIMITED',
+          correlationId: 'corr-rate-limit-001',
+          message: 'Too many requests',
+          retryable: true,
+        },
+        429,
+        { 'retry-after': '2' },
+      ),
+    );
+    const client = createFalconeClient({
+      apiBaseUrl: 'https://falcone.example.test',
+      fetch: fixture.fetch,
+      getAccessToken: () => 'access-token',
+      issuer: 'https://identity.example.test/realms/ten_a',
+      workspaceId: 'wrk_a',
+    });
+
+    const error = await client.documents
+      .get('wiki', 'pages', 'doc-1')
+      .then(() => undefined)
+      .catch((caught: unknown) => caught);
+
+    expect(error).toMatchObject({
+      category: ErrorCategory.Quota,
+      retryAfterMs: 2_000,
+      retryable: true,
+    });
   });
 
   it('normalizes access-token provider failures before making an HTTP call', async () => {

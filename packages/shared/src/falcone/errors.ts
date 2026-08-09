@@ -24,6 +24,7 @@ function categoryFor(status: number, code: string): ErrorCategory {
 
   if (status === 401) return ErrorCategory.Authentication;
   if (status === 403) return ErrorCategory.Authorization;
+  if (/BUDGET|SPEND_CAP|COST_LIMIT/.test(upper)) return ErrorCategory.Budget;
   if (
     /QUOTA|RATE_LIMIT|TOO_MANY_REQUESTS|LIMIT_EXCEEDED/.test(upper) ||
     status === 429
@@ -32,8 +33,21 @@ function categoryFor(status: number, code: string): ErrorCategory {
   }
   if (/POLICY|NOT_ALLOWED|DISALLOWED|BLOCKED/.test(upper) || status === 451)
     return ErrorCategory.Policy;
+  if (
+    /REPOSITORY|REPO_|SOURCE_ACCESS|BRANCH_NOT_FOUND|REF_NOT_FOUND/.test(upper)
+  )
+    return ErrorCategory.SourceAccess;
+  if (/SOURCE_CONTENT|UNSAFE_CONTENT|CONTENT_REJECTED/.test(upper))
+    return ErrorCategory.SourceContent;
+  if (/PARSER|PARSE_/.test(upper)) return ErrorCategory.Parser;
   if (/LLM_PROVIDER|PROVIDER_|UPSTREAM_LLM/.test(upper))
     return ErrorCategory.Provider;
+  if (/BATCH/.test(upper)) return ErrorCategory.Batch;
+  if (/WORKFLOW|FLOW_|TEMPORAL/.test(upper)) return ErrorCategory.Workflow;
+  if (/STORAGE|OBJECT_STORE|BLOB_/.test(upper)) return ErrorCategory.Storage;
+  if (/INDEX|SEARCH_INDEX/.test(upper)) return ErrorCategory.Index;
+  if (/RENDER/.test(upper)) return ErrorCategory.Rendering;
+  if (/PUBLISH/.test(upper)) return ErrorCategory.Publication;
   if (status === 404) return ErrorCategory.NotFound;
   if (status === 409) return ErrorCategory.Conflict;
   if ([400, 405, 406, 411, 413, 414, 415, 416, 422, 431].includes(status)) {
@@ -69,6 +83,16 @@ async function readErrorEnvelope(response: Response): Promise<ErrorEnvelope> {
   }
 }
 
+function retryAfterMilliseconds(response: Response): number | undefined {
+  const value = response.headers.get('retry-after')?.trim();
+  if (!value) return undefined;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds >= 0)
+    return Math.round(seconds * 1_000);
+  const date = Date.parse(value);
+  return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
+}
+
 export async function appErrorFromResponse(
   response: Response,
   requestCorrelationId: string,
@@ -85,12 +109,14 @@ export async function appErrorFromResponse(
     envelope,
     `Falcone returned HTTP ${response.status}`,
   );
+  const retryAfterMs = retryAfterMilliseconds(response);
 
   return new AppError({
     category: defaultCategory ?? categoryFor(response.status, code),
     code,
     correlationId,
     message,
+    ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
     ...(typeof envelope.retryable === 'boolean'
       ? { retryable: envelope.retryable }
       : {}),

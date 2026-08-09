@@ -2,17 +2,27 @@ import { describe, expect, it } from 'vitest';
 
 import { AppError, ErrorCategory } from './index.js';
 
-describe('Story S0 / ERR-001: shared error taxonomy stub', () => {
+describe('Story S14 FR-RUN-10 / ERR-001: stable shared error taxonomy', () => {
   it('exposes the agreed stable categories', () => {
     expect(Object.values(ErrorCategory)).toEqual([
       'authentication',
       'authorization',
+      'source_access',
+      'source_content',
       'validation',
       'not_found',
       'conflict',
-      'provider',
-      'quota',
       'policy',
+      'quota',
+      'budget',
+      'parser',
+      'provider',
+      'batch',
+      'workflow',
+      'storage',
+      'index',
+      'rendering',
+      'publication',
       'internal',
     ]);
   });

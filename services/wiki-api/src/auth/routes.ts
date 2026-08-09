@@ -39,11 +39,23 @@ function statusFor(error: AppError): number {
     case ErrorCategory.Conflict:
       return 409;
     case ErrorCategory.Quota:
+    case ErrorCategory.Budget:
       return 429;
     case ErrorCategory.Validation:
       return 400;
+    case ErrorCategory.SourceContent:
+    case ErrorCategory.Parser:
+      return 422;
+    case ErrorCategory.SourceAccess:
+      return 424;
     case ErrorCategory.Provider:
+    case ErrorCategory.Batch:
       return 502;
+    case ErrorCategory.Workflow:
+    case ErrorCategory.Storage:
+    case ErrorCategory.Index:
+    case ErrorCategory.Rendering:
+    case ErrorCategory.Publication:
     case ErrorCategory.Internal:
       return 500;
   }

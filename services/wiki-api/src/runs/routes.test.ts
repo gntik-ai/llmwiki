@@ -67,6 +67,7 @@ describe('Story S13 FR-RUN-04/05; RUN-017/018/019/021: cancel API', () => {
           discardDraft: vi.fn(),
           getRun: vi.fn(),
           listRuns: vi.fn(),
+          retryRun: vi.fn(),
         }),
       },
       sessions,
@@ -110,6 +111,7 @@ describe('Story S13 FR-RUN-04/05; RUN-017/018/019/021: cancel API', () => {
           discardDraft: vi.fn(),
           getRun: vi.fn(),
           listRuns: vi.fn(),
+          retryRun: vi.fn(),
         }),
       },
       sessions,
@@ -147,6 +149,7 @@ describe('Story S13 FR-RUN-04/05; RUN-017/018/019/021: cancel API', () => {
           discardDraft,
           getRun: vi.fn(),
           listRuns: vi.fn(),
+          retryRun: vi.fn(),
         }),
       },
       sessions,
@@ -174,5 +177,128 @@ describe('Story S13 FR-RUN-04/05; RUN-017/018/019/021: cancel API', () => {
       runId: 'run-running',
       workspaceId: 'workspace-1',
     });
+  });
+});
+
+describe('Story S14 FR-RUN-06/10; RUN-022; ERR-001: retry API', () => {
+  const apps: Array<ReturnType<typeof buildApp>> = [];
+
+  afterEach(async () => {
+    await Promise.all(apps.splice(0).map((app) => app.close()));
+  });
+
+  it('starts an authenticated CSRF-protected retry and returns the new attempt', async () => {
+    const sessions = new InMemorySessionStore<AuthSession>();
+    sessions.set('session-1', session, session.expiresAt);
+    const retryRun = vi.fn().mockResolvedValue({
+      ...queuedRun,
+      flowExecutionId: 'execution-retry-1',
+      id: 'run-retry-1',
+      retry: {
+        invalidatedByConfigChange: false,
+        ofRunId: 'run-failed',
+        reusedStages: ['acquire', 'analyze'],
+        startStage: 'generate',
+      },
+      state: 'RUNNING',
+    });
+    const app = buildApp({
+      auth: auth(),
+      runs: {
+        forSession: () => ({
+          cancelRun: vi.fn(),
+          discardDraft: vi.fn(),
+          getRun: vi.fn(),
+          listRuns: vi.fn(),
+          retryRun,
+        }),
+      },
+      sessions,
+    });
+    apps.push(app);
+
+    const withoutCsrf = await app.inject({
+      headers: { cookie: '__Host-llmwiki_session=session-1' },
+      method: 'POST',
+      url: '/api/runs/run-failed/retries',
+    });
+    const response = await app.inject({
+      headers: {
+        cookie: '__Host-llmwiki_session=session-1',
+        'x-csrf-token': 'csrf-token-1',
+      },
+      method: 'POST',
+      url: '/api/runs/run-failed/retries',
+    });
+
+    expect(withoutCsrf.statusCode).toBe(403);
+    expect(response.statusCode).toBe(202);
+    expect(retryRun).toHaveBeenCalledWith({
+      actorId: 'maintainer-1',
+      runId: 'run-failed',
+      workspaceId: 'workspace-1',
+    });
+    expect(response.json()).toMatchObject({
+      run: {
+        id: 'run-retry-1',
+        retry: { reusedStages: ['acquire', 'analyze'] },
+        state: 'RUNNING',
+      },
+    });
+  });
+
+  it('never exposes checkpoint storage keys on the run failure surface', async () => {
+    const sessions = new InMemorySessionStore<AuthSession>();
+    sessions.set('session-1', session, session.expiresAt);
+    const app = buildApp({
+      auth: auth(),
+      runs: {
+        forSession: () => ({
+          cancelRun: vi.fn(),
+          discardDraft: vi.fn(),
+          getRun: vi.fn().mockResolvedValue({
+            ...queuedRun,
+            checkpoints: [
+              {
+                cacheKey: 'sha256:cache',
+                completedAt: '2026-08-08T11:15:00.000Z',
+                configSnapshotHash: 'sha256:config',
+                inputContentHash: 'sha256:input',
+                output: {
+                  contentHash: 'sha256:output',
+                  key: 'checkpoints/sha256/internal-storage-key',
+                },
+                stage: 'acquire',
+              },
+            ],
+            state: 'FAILED',
+          }),
+          listRuns: vi.fn(),
+          retryRun: vi.fn(),
+        }),
+      },
+      sessions,
+    });
+    apps.push(app);
+
+    const response = await app.inject({
+      headers: { cookie: '__Host-llmwiki_session=session-1' },
+      method: 'GET',
+      url: '/api/runs/run-queued',
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      run: {
+        checkpoints: [
+          {
+            completedAt: '2026-08-08T11:15:00.000Z',
+            stage: 'acquire',
+          },
+        ],
+      },
+    });
+    expect(response.body).not.toContain('internal-storage-key');
+    expect(response.body).not.toContain('cacheKey');
   });
 });

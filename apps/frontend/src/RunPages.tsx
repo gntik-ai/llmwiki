@@ -36,13 +36,24 @@ type RunState =
   | 'FAILED'
   | 'EXPIRED';
 
+type ProjectActionBlocker =
+  | 'expired_credential'
+  | 'missing_model'
+  | 'repo_unreachable'
+  | 'policy_conflict'
+  | 'budget_exceeded'
+  | 'invalid_configuration'
+  | 'quota_exceeded';
+
 interface RunAuditView {
   readonly actorId: string;
   readonly event:
     | 'STATE_TRANSITIONED'
     | 'CANCELLATION_REQUESTED'
     | 'CANCELLATION_COMPLETED'
-    | 'INCOMPLETE_DRAFT_DISCARDED';
+    | 'INCOMPLETE_DRAFT_DISCARDED'
+    | 'RETRY_STARTED'
+    | 'FAILURE_RECORDED';
   readonly id: string;
   readonly occurredAt: string;
 }
@@ -60,6 +71,20 @@ interface RunView extends Record<string, unknown> {
   readonly audit: readonly RunAuditView[];
   readonly createdAt: string;
   readonly draft?: RunDraftView;
+  readonly failedStage?: 'acquire' | 'analyze' | 'generate';
+  readonly failure?: {
+    readonly actionRequired?: {
+      readonly blocker: ProjectActionBlocker;
+      readonly readiness: string;
+    };
+    readonly category: string;
+    readonly code: string;
+    readonly correlationId: string;
+    readonly failedStage: 'acquire' | 'analyze' | 'generate';
+    readonly message: string;
+    readonly nextStep: string;
+    readonly retryable: boolean;
+  };
   readonly id: string;
   readonly projectId: string;
   readonly projectName: string;
@@ -68,6 +93,12 @@ interface RunView extends Record<string, unknown> {
     readonly outputTokens: number;
   };
   readonly publishedWikiVersionId?: string;
+  readonly retry?: {
+    readonly invalidatedByConfigChange: boolean;
+    readonly ofRunId: string;
+    readonly reusedStages: readonly ('acquire' | 'analyze' | 'generate')[];
+    readonly startStage: 'acquire' | 'analyze' | 'generate';
+  };
   readonly stage?: string;
   readonly state: RunState;
   readonly updatedAt: string;
@@ -143,6 +174,32 @@ function stateVariant(
 
 function isCancellable(run: RunView): boolean {
   return run.state === 'QUEUED' || run.state === 'RUNNING';
+}
+
+function categoryLabel(category: string): string {
+  const label = category.replaceAll('_', ' ');
+  return `${label.charAt(0).toUpperCase()}${label.slice(1)}`;
+}
+
+function blockerLabel(blocker: ProjectActionBlocker): string {
+  return categoryLabel(blocker);
+}
+
+function FailureMetadata(options: { readonly run: RunView }) {
+  const failure = options.run.failure;
+  if (!failure) return null;
+  return (
+    <VStack gap={1}>
+      {failure.actionRequired && (
+        <Text type="body" weight="semibold">
+          {blockerLabel(failure.actionRequired.blocker)}
+        </Text>
+      )}
+      <Text type="supporting">Category: {categoryLabel(failure.category)}</Text>
+      <Text type="supporting">Correlation ID: {failure.correlationId}</Text>
+      <Text type="supporting">Next step: {failure.nextStep}</Text>
+    </VStack>
+  );
 }
 
 async function readJson<T>(response: Response): Promise<T> {
@@ -266,6 +323,16 @@ function RunListPage(options: {
     }
   };
 
+  const retryRun = async (run: RunView) => {
+    const result = await readJson<RunEnvelope>(
+      await fetch(`/api/runs/${encodeURIComponent(run.id)}/retries`, {
+        headers: { 'x-csrf-token': options.session.csrfToken },
+        method: 'POST',
+      }),
+    );
+    options.navigate(`/runs/${encodeURIComponent(result.run.id)}`);
+  };
+
   const columns = useMemo<TableColumn<RunView>[]>(
     () => [
       {
@@ -279,6 +346,7 @@ function RunListPage(options: {
             <Text type="supporting" color="secondary">
               {run.id}
             </Text>
+            {run.state === 'FAILED' && <FailureMetadata run={run} />}
           </VStack>
         ),
       },
@@ -334,6 +402,14 @@ function RunListPage(options: {
               >
                 Cancel
               </Button>
+            )}
+            {run.state === 'FAILED' && (
+              <Button
+                label={`Retry run ${run.id}`}
+                size="sm"
+                variant="primary"
+                clickAction={() => retryRun(run)}
+              />
             )}
           </HStack>
         ),
@@ -392,6 +468,10 @@ function auditLabel(event: RunAuditView['event']): string {
       return 'Cancellation completed';
     case 'INCOMPLETE_DRAFT_DISCARDED':
       return 'Incomplete draft discarded';
+    case 'RETRY_STARTED':
+      return 'Retry started';
+    case 'FAILURE_RECORDED':
+      return 'Failure recorded';
     case 'STATE_TRANSITIONED':
       return 'State transitioned';
   }
@@ -408,6 +488,7 @@ function RunDetail(options: {
   const [showDiscard, setShowDiscard] = useState(false);
   const [isCancelling, setCancelling] = useState(false);
   const [isDiscarding, setDiscarding] = useState(false);
+  const [isRetrying, setRetrying] = useState(false);
 
   const cancelRun = async () => {
     setCancelling(true);
@@ -438,6 +519,22 @@ function RunDetail(options: {
       setShowDiscard(false);
     } finally {
       setDiscarding(false);
+    }
+  };
+
+  const retryRun = async () => {
+    setRetrying(true);
+    try {
+      const result = await readJson<RunEnvelope>(
+        await fetch(`/api/runs/${encodeURIComponent(run.id)}/retries`, {
+          headers: { 'x-csrf-token': options.session.csrfToken },
+          method: 'POST',
+        }),
+      );
+      options.updateRun(result.run);
+      options.navigate(`/runs/${encodeURIComponent(result.run.id)}`);
+    } finally {
+      setRetrying(false);
     }
   };
 
@@ -495,6 +592,47 @@ function RunDetail(options: {
                   status="info"
                   title="Run cancelled"
                   description="Cancellation completed. Provider work already completed may still be billed; recorded usage remains visible below."
+                />
+              )}
+              {run.state === 'FAILED' && run.failure && (
+                <Banner
+                  status="error"
+                  title="Run failed"
+                  description={
+                    <VStack gap={2}>
+                      <Text type="supporting">{run.failure.message}</Text>
+                      <FailureMetadata run={run} />
+                    </VStack>
+                  }
+                  endContent={
+                    <Button
+                      label={`Retry run ${run.id}`}
+                      size="sm"
+                      variant="primary"
+                      isLoading={isRetrying}
+                      onClick={() => void retryRun()}
+                    />
+                  }
+                />
+              )}
+              {run.retry && (
+                <Banner
+                  status={
+                    run.retry.invalidatedByConfigChange ? 'warning' : 'info'
+                  }
+                  title="Retry checkpoint plan"
+                  description={
+                    <VStack gap={1}>
+                      <Text type="supporting">
+                        Resumed at {run.retry.startStage}
+                      </Text>
+                      <Text type="supporting">
+                        Reused checkpoints:{' '}
+                        {run.retry.reusedStages.join(', ') ||
+                          'None — configuration changed'}
+                      </Text>
+                    </VStack>
+                  }
                 />
               )}
               {run.draft?.state === 'INCOMPLETE' && (
@@ -615,16 +753,24 @@ function RunDetailPage(options: {
     return () => controller.abort();
   }, [load]);
 
-  const isCancellationPending =
-    state.kind === 'ready' && state.value.state === 'CANCELLING';
+  const shouldPoll =
+    state.kind === 'ready' &&
+    [
+      'VALIDATING',
+      'QUEUED',
+      'STARTING',
+      'RUNNING',
+      'WAITING_PROVIDER_BATCH',
+      'CANCELLING',
+    ].includes(state.value.state);
   useEffect(() => {
-    if (!isCancellationPending) return;
+    if (!shouldPoll) return;
     const interval = window.setInterval(
       () => void load().catch(() => undefined),
       POLL_INTERVAL_MS,
     );
     return () => window.clearInterval(interval);
-  }, [isCancellationPending, load]);
+  }, [shouldPoll, load]);
 
   if (state.kind === 'loading') return <LoadingRuns />;
   if (state.kind === 'error') return <LoadError />;

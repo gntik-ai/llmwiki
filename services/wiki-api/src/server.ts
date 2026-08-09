@@ -17,6 +17,8 @@ const app = buildApp({
     collection: process.env.WIKI_RUN_COLLECTION ?? 'runs',
     database: process.env.WIKI_RUN_DATABASE ?? 'llmwiki',
     issuer: authConfig.issuer,
+    projectCollection: process.env.WIKI_PROJECT_COLLECTION ?? 'projects',
+    projectDatabase: process.env.WIKI_PROJECT_DATABASE ?? 'llmwiki',
   }),
   sessions: new InMemorySessionStore<AuthSession>(),
 });

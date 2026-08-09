@@ -183,3 +183,135 @@ describe('Story S13 FR-RUN-04/05; RUN-017/018/019/021: cancellation UI', () => {
     );
   });
 });
+
+describe('Story S14 FR-RUN-06/10; RUN-022/024; ERR-001; PRJ-033: failure UI', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    window.history.replaceState({}, '', '/');
+  });
+
+  it('shows category, blocker, correlation ID, next step, and retries the failed run', async () => {
+    window.history.replaceState({}, '', '/runs/run-failed');
+    const failed = {
+      ...baseRun,
+      failedStage: 'generate',
+      failure: {
+        actionRequired: {
+          blocker: 'expired_credential',
+          readiness: 'MODEL_ACTION_REQUIRED',
+        },
+        category: 'authentication',
+        code: 'CREDENTIAL_EXPIRED',
+        correlationId: 'corr-expired-credential',
+        failedStage: 'generate',
+        message: 'The configured model credential has expired.',
+        nextStep: 'Reconnect the model credential, then retry this run.',
+        retryable: false,
+      },
+      id: 'run-failed',
+      stage: 'generate',
+      state: 'FAILED',
+    };
+    const succeededRetry = {
+      ...baseRun,
+      id: 'run-retry-1',
+      retry: {
+        invalidatedByConfigChange: false,
+        ofRunId: 'run-failed',
+        reusedStages: ['acquire', 'analyze'],
+        startStage: 'generate',
+      },
+      stage: 'generate',
+      state: 'SUCCEEDED',
+    };
+    const fetchMock = vi
+      .fn()
+      .mockImplementation(
+        (input: string | URL | Request, init?: RequestInit) => {
+          const url = input.toString();
+          if (url.endsWith('/api/auth/session'))
+            return Promise.resolve(response(session));
+          if (url.endsWith('/api/runs/run-failed') && !init?.method)
+            return Promise.resolve(response({ run: failed }));
+          if (url.endsWith('/api/runs/run-retry-1') && !init?.method)
+            return Promise.resolve(response({ run: succeededRetry }));
+          if (
+            url.endsWith('/api/runs/run-failed/retries') &&
+            init?.method === 'POST'
+          )
+            return Promise.resolve(response({ run: succeededRetry }, 202));
+          return Promise.reject(new Error(`Unexpected fetch: ${url}`));
+        },
+      );
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+
+    expect(await screen.findByText('Expired credential')).toBeDefined();
+    expect(screen.getByText('Category: Authentication')).toBeDefined();
+    expect(
+      screen.getByText('Correlation ID: corr-expired-credential'),
+    ).toBeDefined();
+    expect(
+      screen.getByText(
+        'Next step: Reconnect the model credential, then retry this run.',
+      ),
+    ).toBeDefined();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Retry run run-failed' }),
+    );
+
+    expect(await screen.findByText('Succeeded')).toBeDefined();
+    expect(await screen.findByText('Run run-retry-1')).toBeDefined();
+    expect(window.location.pathname).toBe('/runs/run-retry-1');
+    expect(fetchMock).toHaveBeenCalledWith('/api/runs/run-failed/retries', {
+      headers: { 'x-csrf-token': 'csrf-token-1' },
+      method: 'POST',
+    });
+  });
+
+  it('shows actionable failure details in the failed-runs table surface', async () => {
+    window.history.replaceState({}, '', '/runs');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((input: string | URL | Request) => {
+        const url = input.toString();
+        if (url.endsWith('/api/auth/session'))
+          return Promise.resolve(response(session));
+        if (url.endsWith('/api/runs'))
+          return Promise.resolve(
+            response({
+              runs: [
+                {
+                  ...baseRun,
+                  failure: {
+                    category: 'provider',
+                    code: 'PROVIDER_OUTAGE',
+                    correlationId: 'corr-provider-outage',
+                    failedStage: 'generate',
+                    message: 'The model provider is temporarily unavailable.',
+                    nextStep: 'Retry this run after the provider recovers.',
+                    retryable: true,
+                  },
+                  state: 'FAILED',
+                },
+              ],
+            }),
+          );
+        return Promise.reject(new Error(`Unexpected fetch: ${url}`));
+      }),
+    );
+    render(<App />);
+
+    expect(await screen.findByText('Category: Provider')).toBeDefined();
+    expect(
+      screen.getByText('Correlation ID: corr-provider-outage'),
+    ).toBeDefined();
+    expect(
+      screen.getByText(
+        'Next step: Retry this run after the provider recovers.',
+      ),
+    ).toBeDefined();
+  });
+});
